@@ -1,0 +1,231 @@
+// Convert string to number safely
+function parseAmount(amount: string | null): number {
+    if (!amount) return NaN;
+
+    // Remove $ and commas, trim spaces
+    const cleaned = amount.replace(/[$,]/g, '').trim();
+
+    // Check if it's numeric
+    const parsed = parseFloat(cleaned);
+    return isNaN(parsed) ? NaN : parsed;
+}
+
+// Standardize gender values
+function normalizeGender(gender: string): 'Male' | 'Female' | 'Other' {
+    if (!gender) return 'Other';
+
+    const g = gender.trim().toLowerCase();
+
+    if (g === 'm' || g === 'male') return 'Male';
+    if (g === 'f' || g === 'female') return 'Female';
+
+    // Anything else goes into "Other"
+    return 'Other';
+}
+
+// Parse date safely
+function parseDate(dateString: string): Date | null {
+    if (!dateString) return null;
+
+    let date: Date | null = null;
+
+    // Try ISO format (YYYY-MM-DD)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+        date = new Date(dateString);
+    }
+    // Try US format (MM/DD/YYYY)
+    else if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dateString)) {
+        const [month, day, year] = dateString.split('/').map(n => parseInt(n, 10));
+        date = new Date(year, month - 1, day);
+    }
+    // Fallback attempt with Date constructor
+    else {
+        const fallback = new Date(dateString);
+        if (!isNaN(fallback.getTime())) {
+            date = fallback;
+        }
+    }
+
+    return (date && !isNaN(date.getTime())) ? date : null;
+}
+interface TransactionRecord {
+  customerId: string;
+  customerAge: number;
+  transactionType: 'deposit' | 'withdrawal';
+  transactionAmount: number;
+  accountBalance: number;
+  transactionDate: string;
+}
+
+interface ValidationResult {
+  validRecords: TransactionRecord[];
+  invalidRecords: { record: TransactionRecord; reason: string }[];
+}
+
+function validateTransactions(records: TransactionRecord[]): ValidationResult {
+  const validRecords: TransactionRecord[] = [];
+  const invalidRecords: { record: TransactionRecord; reason: string }[] = [];
+
+  // Track customer age consistency
+  const customerAgeMap: Map<string, number> = new Map();
+
+  for (const record of records) {
+    let reason: string | null = null;
+
+    // 1. Validate transaction amount
+    if (record.transactionType === 'deposit' && record.transactionAmount <= 0) {
+      reason = "Deposit amount must be positive.";
+    }
+    if (record.transactionType === 'withdrawal' && record.transactionAmount < 0) {
+      reason = "Withdrawal amount cannot be negative.";
+    }
+
+    // 2. Validate account balance logic
+    if (record.accountBalance < 0) {
+      reason = "Account balance cannot be negative.";
+    }
+
+    // 3. Validate customer age
+    if (record.customerAge < 18 || record.customerAge > 120) {
+      reason = "Customer age out of range (18–120).";
+    }
+
+    // 4. Validate consistency of customer age
+    if (customerAgeMap.has(record.customerId)) {
+      const expectedAge = customerAgeMap.get(record.customerId)!;
+      if (record.customerAge !== expectedAge) {
+        reason = `Inconsistent age for customer ${record.customerId}. Expected ${expectedAge}, got ${record.customerAge}.`;
+      }
+    } else {
+      customerAgeMap.set(record.customerId, record.customerAge);
+    }
+
+    // Push record accordingly
+    if (reason) {
+      invalidRecords.push({ record, reason });
+    } else {
+      validRecords.push(record);
+    }
+  }
+
+  return { validRecords, invalidRecords };
+}
+function resolveCustomerAge(records: TransactionRecord[]): TransactionRecord[] {
+  const ageMap: Map<string, number> = new Map();
+  const ageCounts: Map<string, Map<number, number>> = new Map();
+
+  // Count frequency of ages for each customer
+  for (const r of records) {
+    if (!ageCounts.has(r.customerId)) ageCounts.set(r.customerId, new Map());
+    const freqMap = ageCounts.get(r.customerId)!;
+    freqMap.set(r.customerAge, (freqMap.get(r.customerAge) || 0) + 1);
+  }
+
+  // Pick most frequent age for each customer
+  for (const [customerId, freqMap] of ageCounts) {
+    let mostCommonAge = [...freqMap.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    ageMap.set(customerId, mostCommonAge);
+  }
+function reconcileBalances(records: TransactionRecord[]): TransactionRecord[] {
+  // Group by customer and sort by date
+  const grouped: Map<string, TransactionRecord[]> = new Map();
+  for (const r of records) {
+    if (!grouped.has(r.customerId)) grouped.set(r.customerId, []);
+    grouped.get(r.customerId)!.push(r);
+  }
+
+  for (const [_, txns] of grouped) {
+    txns.sort((a, b) => new Date(a.transactionDate).getTime() - new Date(b.transactionDate).getTime());
+
+    let runningBalance = txns[0].accountBalance; // assume first balance is correct
+    for (let i = 1; i < txns.length; i++) {
+      const txn = txns[i];
+      runningBalance += (txn.transactionType === "deposit" ? txn.transactionAmount : -txn.transactionAmount);
+
+      if (txn.accountBalance !== runningBalance) {
+        // Option A: Fix it
+        txn.accountBalance = runningBalance;
+
+        // Option B: Flag it instead of fixing
+        // console.warn(`Balance mismatch for customer ${txn.customerId} at ${txn.transactionDate}`);
+      }
+    }
+  }
+
+  return [...grouped.values()].flat();
+}
+function removeDuplicates(records: TransactionRecord[]): TransactionRecord[] {
+  const seen = new Set<string>();
+  const unique: TransactionRecord[] = [];
+
+  for (const r of records) {
+    const key = `${r.customerId}|${r.transactionType}|${r.transactionAmount}|${r.transactionDate}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(r);
+    }
+  }
+
+  return unique;
+}
+
+  // Replace inconsistent ages with chosen one
+  return records.map(r => ({ ...r, customerAge: ageMap.get(r.customerId)! }));
+}
+// input: array of CleanedTransaction objects
+// output: Map<branchId, Map<YYYY-MM, totalVolume>>
+
+function getMonthlyVolumeByBranch(data: CleanedTransaction[]): Map<string, Map<string, number>> {
+    const result = new Map<string, Map<string, number>>();
+
+    for (const tx of data) {
+        const branchId = tx.branchId;
+        const date = new Date(tx.transactionDate);
+        const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+
+        if (!result.has(branchId)) {
+            result.set(branchId, new Map<string, number>());
+        }
+
+        const branchMap = result.get(branchId)!;
+        const prev = branchMap.get(monthKey) || 0;
+        branchMap.set(monthKey, prev + tx.transactionAmount);
+    }
+
+    return result;
+}
+function detectAnomalousTransactions(data: CleanedTransaction[]): CleanedTransaction[] {
+    const anomalies: CleanedTransaction[] = [];
+
+    // Group transactions by customer
+    const byCustomer = new Map<number, CleanedTransaction[]>();
+    for (const tx of data) {
+        if (!byCustomer.has(tx.customerId)) {
+            byCustomer.set(tx.customerId, []);
+        }
+        byCustomer.get(tx.customerId)!.push(tx);
+    }
+
+    // For each customer, calculate mean + std deviation
+    for (const [customerId, txs] of byCustomer.entries()) {
+        const amounts = txs.map(t => t.transactionAmount);
+        const mean = amounts.reduce((a, b) => a + b, 0) / amounts.length;
+        const variance = amounts.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / amounts.length;
+        const stdDev = Math.sqrt(variance);
+
+        for (const tx of txs) {
+            if (Math.abs(tx.transactionAmount - mean) > 3 * stdDev) {
+                anomalies.push(tx);
+            }
+        }
+    }
+
+    return anomalies;
+}
+function calculateCustomerLTV(customerId: number, data: CleanedTransaction[]): number {
+    return data
+        .filter(tx => tx.customerId === customerId)
+        .reduce((sum, tx) => sum + tx.transactionAmount, 0);
+}
+
+
